@@ -12,6 +12,6 @@
   },
   "devDependencies": {
     "eslint": "^10.16.0",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.173.1"
   }
 }
