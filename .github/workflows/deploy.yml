@@ -6,7 +6,10 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
+  checks: read
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.repository }}-deploy-${{ github.ref }}
@@ -14,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    uses: AtlasReaper311/atlas-infra/.github/workflows/deploy-worker.yml@093df3f87fa4e068155455f82c9b69bffad76fb6 # atlas-infra main
+    uses: AtlasReaper311/atlas-infra/.github/workflows/deploy-worker.yml@c129326d68fcec0481eb475c4b101d6a3ffe7eb7 # atlas-infra production publish gate
     with:
       worker_name: atlas-daily-digest
       run_lint: true
