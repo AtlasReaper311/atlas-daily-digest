@@ -84,6 +84,7 @@ Rules:
 - If little happened, say so in a sentence or two and stop. Do not invent activity to fill space.
 - Mention counts naturally ("two deploys", "one warning") rather than dumping raw data.
 - Numbers must be exact. Use only figures from the "Exact counts" line; never estimate, round, or count the event list yourself. If a figure is not there, describe it without a number.
+- If "unique site questions" is present, mention it as visitors' questions to Ramone on the site.
 - Name repositories and services exactly as they appear in the events. Do not merge or rename them.
 - Stay in Ramone's friendly, playful voice while being precise: warm and a little wry, never vague.
 - Dry understatement is welcome in at most one sentence. British English.
@@ -628,11 +629,14 @@ function exactCounts(list) {
     const key = [e.event || "event", e.level || "info"].join(" ");
     tally.set(key, (tally.get(key) || 0) + 1);
   }
-  return [...tally.entries()]
+  const parts = [...tally.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 12)
-    .map(([key, n]) => `${key} ${n}`)
-    .join(", ");
+    .map(([key, n]) => `${key} ${n}`);
+  // ramone-edge emits one event per new unique question on the full interface.
+  const siteQuestions = list.filter((e) => (e.title || "").trim() === "ramone: unique question").length;
+  if (siteQuestions > 0) parts.unshift(`unique site questions ${siteQuestions}`);
+  return parts.join(", ");
 }
 
 function formatEventLine(e) {

@@ -394,3 +394,24 @@ test("hands the model exact event counts so it never has to count", async () => 
 
   assert.match(userPrompt, /Exact counts: deploy success 2, deploy failure 1\./);
 });
+
+test("counts unique site questions from ramone-edge events in the exact counts", async () => {
+  const q = () => ({ ...yesterdayEvent("info", "ramone: unique question"), dialect: "ramone", event: "ask" });
+  const { env } = makeEnv(200, [], [q(), q(), yesterdayEvent("success", "Deploy ok: a")]);
+  env.LLM_URL = "https://llm.invalid";
+  let userPrompt = "";
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "llm.invalid") {
+      userPrompt = JSON.parse(init.body).messages[1].content;
+      return Response.json({ choices: [{ message: { content: "Two visitors asked Ramone things." } }] });
+    }
+    if (url.hostname === "discord.invalid") return new Response(null, { status: 204 });
+    throw new Error("unexpected outbound host");
+  };
+
+  await runScheduled(env);
+
+  assert.match(userPrompt, /Exact counts: unique site questions 2, /);
+});
