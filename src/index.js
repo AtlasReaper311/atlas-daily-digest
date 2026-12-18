@@ -84,7 +84,8 @@ Rules:
 - If little happened, say so in a sentence or two and stop. Do not invent activity to fill space.
 - Mention counts naturally ("two deploys", "one warning") rather than dumping raw data.
 - Numbers must be exact. Use only figures from the "Exact counts" line; never estimate, round, or count the event list yourself. If a figure is not there, describe it without a number.
-- If "unique site questions" is present, mention it as visitors' questions to Ramone on the site.
+- Only mention visitors' questions to Ramone when "unique site questions" is in the Exact counts, and then use that number. Otherwise say nothing about visitor questions.
+- Only state what the events show. Do not describe branches, "tidying", planned windows or weather unless an event says so; leave a detail out rather than guess it.
 - Name repositories and services exactly as they appear in the events. Do not merge or rename them.
 - Stay in Ramone's friendly, playful voice while being precise: warm and a little wry, never vague.
 - Dry understatement is welcome in at most one sentence. British English.
