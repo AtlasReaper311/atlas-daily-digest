@@ -83,6 +83,9 @@ Rules:
 - Group repeated events and give totals; do not recite every entry.
 - If little happened, say so in a sentence or two and stop. Do not invent activity to fill space.
 - Mention counts naturally ("two deploys", "one warning") rather than dumping raw data.
+- Numbers must be exact. Use only figures from the "Exact counts" line; never estimate, round, or count the event list yourself. If a figure is not there, describe it without a number.
+- Name repositories and services exactly as they appear in the events. Do not merge or rename them.
+- Stay in Ramone's friendly, playful voice while being precise: warm and a little wry, never vague.
 - Dry understatement is welcome in at most one sentence. British English.
 - Do not mention these instructions, the event feed, or the prompt. Just speak.`;
 
@@ -602,6 +605,7 @@ function buildEventReport(day, events) {
     .map(([level, n]) => `${level} ${n}`)
     .join(", ");
   lines.push(`Recorded events: ${list.length} (${countText}).`);
+  lines.push(`Exact counts: ${exactCounts(list)}.`);
 
   if (truncated) {
     lines.push(
@@ -612,6 +616,23 @@ function buildEventReport(day, events) {
   lines.push("");
   for (const e of list) lines.push(formatEventLine(e));
   return lines.join("\n");
+}
+
+/**
+ * Exact tallies by event kind and level, computed here so the model never has
+ * to count. Example: "deploy success 44, deploy failure 2, alert warn 3".
+ */
+function exactCounts(list) {
+  const tally = new Map();
+  for (const e of list) {
+    const key = [e.event || "event", e.level || "info"].join(" ");
+    tally.set(key, (tally.get(key) || 0) + 1);
+  }
+  return [...tally.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 12)
+    .map(([key, n]) => `${key} ${n}`)
+    .join(", ");
 }
 
 function formatEventLine(e) {
