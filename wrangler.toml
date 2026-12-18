@@ -4,6 +4,8 @@
 #   DIGEST_WEBHOOK_URL       the dedicated #morning-digest Discord webhook
 #   DIGEST_RUN_TOKEN         bearer token for POST /digest/run
 #   HA_DIGEST_WEBHOOK_URL    Home Assistant webhook URL for spoken digest handoff
+#   LLM_URL (optional var)   Access-gated hostname of the resident llama-server; when set it replaces Ollama
+#   LLM_MODEL (optional var) model name sent to it, default qwen3.5-mtp
 #   NOTIFY_TOKEN             for the best-effort failure envelope to atlas-notify
 #   CF_ACCESS_CLIENT_ID      Access service token id for the Ollama tunnel hostname
 #   CF_ACCESS_CLIENT_SECRET  Access service token secret

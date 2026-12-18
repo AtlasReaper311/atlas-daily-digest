@@ -334,3 +334,39 @@ test("gives one Ollama request a bounded three-minute timeout", async () => {
   assert.ok(!timeoutDurations.includes(120_000));
 });
 
+
+test("uses the resident model when LLM_URL is set and never touches Ollama", async () => {
+  const { env } = makeEnv(200);
+  env.LLM_URL = "https://llm.invalid";
+  env.LLM_MODEL = "resident-test";
+  let postedDigest;
+  let llmBody;
+  let ollamaCalls = 0;
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "llm.invalid") {
+      assert.equal(url.pathname, "/v1/chat/completions");
+      llmBody = JSON.parse(init.body);
+      return Response.json({
+        choices: [{ message: { content: "<think>hidden</think>A steady day on the estate." } }],
+      });
+    }
+    if (url.hostname === "ollama.invalid") {
+      ollamaCalls += 1;
+      throw new Error("Ollama must not be called");
+    }
+    if (url.hostname === "discord.invalid") {
+      postedDigest = JSON.parse(init.body);
+      return new Response(null, { status: 204 });
+    }
+    throw new Error("unexpected outbound host");
+  };
+
+  await runScheduled(env);
+
+  assert.equal(ollamaCalls, 0);
+  assert.equal(llmBody.model, "resident-test");
+  assert.equal(llmBody.stream, false);
+  assert.equal(postedDigest.embeds[0].description, "A steady day on the estate.");
+});
