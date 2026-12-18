@@ -34,6 +34,11 @@ OLLAMA_URL = "https://ollama-tunnel.atlas-systems.uk"
 # llama3.1:8b is blocked for evidence-sensitive synthesis by Atlas model
 # policy. qwen3:14b is the approved local Ollama model for this digest class.
 OLLAMA_MODEL = "qwen3:14b"
+# Resident chat model on SPECULAR-CORE (llama-server) behind its own Access-gated
+# tunnel hostname. When set, the digest uses it instead of Ollama. Remove the
+# next two lines to fall back to Ollama.
+LLM_URL = "https://llm-tunnel.atlas-systems.uk"
+LLM_MODEL = "qwen3.5-mtp"
 
 [observability]
 enabled = true
