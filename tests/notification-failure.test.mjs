@@ -370,3 +370,27 @@ test("uses the resident model when LLM_URL is set and never touches Ollama", asy
   assert.equal(llmBody.stream, false);
   assert.equal(postedDigest.embeds[0].description, "A steady day on the estate.");
 });
+
+test("hands the model exact event counts so it never has to count", async () => {
+  const { env } = makeEnv(200, [], [
+    yesterdayEvent("success", "Deploy ok: a"),
+    yesterdayEvent("success", "Deploy ok: b"),
+    yesterdayEvent("failure", "Deploy failed: c"),
+  ]);
+  env.LLM_URL = "https://llm.invalid";
+  let userPrompt = "";
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "llm.invalid") {
+      userPrompt = JSON.parse(init.body).messages[1].content;
+      return Response.json({ choices: [{ message: { content: "Two deploys landed and one failed." } }] });
+    }
+    if (url.hostname === "discord.invalid") return new Response(null, { status: 204 });
+    throw new Error("unexpected outbound host");
+  };
+
+  await runScheduled(env);
+
+  assert.match(userPrompt, /Exact counts: deploy success 2, deploy failure 1\./);
+});
