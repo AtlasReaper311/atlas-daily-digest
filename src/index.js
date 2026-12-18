@@ -405,7 +405,7 @@ async function writeDigest(env, day, events) {
       if (!problem) return { text, mode: "model" };
       lastReason = `model reply rejected: ${problem}`;
     } catch (err) {
-      lastReason = `Ollama did not return a digest (${describe(err)})`;
+      lastReason = `the model did not return a digest (${describe(err)})`;
     }
     console.error(`digest ${day}: attempt ${attempt}: ${lastReason}`);
     if (attempt < 2) await sleep(3000);
@@ -422,6 +422,35 @@ async function synthesise(env, day, events, temperature = 0.4) {
   if (env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
     headers["CF-Access-Client-Id"] = env.CF_ACCESS_CLIENT_ID;
     headers["CF-Access-Client-Secret"] = env.CF_ACCESS_CLIENT_SECRET;
+  }
+
+  // Resident model path. When LLM_URL is set, the digest asks the chat model
+  // already loaded on SPECULAR-CORE (llama-server, OpenAI-compatible) instead
+  // of loading a second model in Ollama. Same Access headers, same checks.
+  if (env.LLM_URL) {
+    const llmRes = await fetch(`${env.LLM_URL}/v1/chat/completions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: env.LLM_MODEL || "qwen3.5-mtp",
+        stream: false,
+        temperature,
+        max_tokens: 220,
+        chat_template_kwargs: { enable_thinking: false },
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: buildEventReport(day, events) },
+        ],
+      }),
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+    });
+    if (!llmRes.ok) throw new Error(`resident model answered HTTP ${llmRes.status}`);
+    const payload = await llmRes.json();
+    const llmText = extractOllamaText({
+      message: { content: payload?.choices?.[0]?.message?.content ?? "" },
+    });
+    if (!llmText) throw new Error("resident model returned an empty message");
+    return llmText;
   }
 
   // Keep the cold-load and generation budget bounded. Single attempt on

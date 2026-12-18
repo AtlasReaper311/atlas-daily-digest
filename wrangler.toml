@@ -4,6 +4,8 @@
 #   DIGEST_WEBHOOK_URL       the dedicated #morning-digest Discord webhook
 #   DIGEST_RUN_TOKEN         bearer token for POST /digest/run
 #   HA_DIGEST_WEBHOOK_URL    Home Assistant webhook URL for spoken digest handoff
+#   LLM_URL (optional var)   Access-gated hostname of the resident llama-server; when set it replaces Ollama
+#   LLM_MODEL (optional var) model name sent to it, default qwen3.5-mtp
 #   NOTIFY_TOKEN             for the best-effort failure envelope to atlas-notify
 #   CF_ACCESS_CLIENT_ID      Access service token id for the Ollama tunnel hostname
 #   CF_ACCESS_CLIENT_SECRET  Access service token secret
@@ -32,6 +34,11 @@ OLLAMA_URL = "https://ollama-tunnel.atlas-systems.uk"
 # llama3.1:8b is blocked for evidence-sensitive synthesis by Atlas model
 # policy. qwen3:14b is the approved local Ollama model for this digest class.
 OLLAMA_MODEL = "qwen3:14b"
+# Resident chat model on SPECULAR-CORE (llama-server) behind its own Access-gated
+# tunnel hostname. When set, the digest uses it instead of Ollama. Remove the
+# next two lines to fall back to Ollama.
+LLM_URL = "https://llm-tunnel.atlas-systems.uk"
+LLM_MODEL = "qwen3.5-mtp"
 
 [observability]
 enabled = true
