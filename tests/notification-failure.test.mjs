@@ -11,7 +11,17 @@ let logs;
 let timeoutDurations;
 let retryDelays;
 
-function makeEnv(notifyStatus, recentResults = []) {
+function yesterdayEvent(level = "success", title = "Deploy ok: atlas-notify") {
+  const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  return { ts: `${day}T10:00:00.000Z`, level, dialect: "envelope", event: "deploy", title, message: title };
+}
+
+// The feed failing three times is the one path that still raises a failure event.
+function feedTimeouts() {
+  return [1, 2, 3].map(() => new Error("simulated Notify timeout"));
+}
+
+function makeEnv(notifyStatus, recentResults = [], defaultEvents = [yesterdayEvent()]) {
   const notifyCalls = [];
   const recentCalls = [];
   const pendingRecentResults = [...recentResults];
@@ -32,7 +42,7 @@ function makeEnv(notifyStatus, recentResults = []) {
             if (result instanceof Error) throw result;
             return result;
           }
-          return Response.json({ events: [] });
+          return Response.json({ events: defaultEvents });
         }
         return new Response(null, { status: notifyStatus });
       },
@@ -144,14 +154,14 @@ test("reports the failure honestly after all three Notify feed attempts time out
 });
 
 test("logs when Atlas Notify rejects a digest failure event", async () => {
-  const { env, notifyCalls } = makeEnv(503);
+  const { env, notifyCalls } = makeEnv(503, feedTimeouts());
   await runScheduled(env);
   assert.ok(notifyCalls.some((call) => call.method === "POST"));
   assert.ok(logs.some((line) => line.includes("notify envelope answered HTTP 503")));
 });
 
 test("does not report an error when Atlas Notify accepts a digest failure event", async () => {
-  const { env, notifyCalls } = makeEnv(200);
+  const { env, notifyCalls } = makeEnv(200, feedTimeouts());
   await runScheduled(env);
   assert.ok(notifyCalls.some((call) => call.method === "POST"));
   assert.ok(!logs.some((line) => line.includes("notify envelope answered HTTP")));
@@ -201,7 +211,7 @@ test("streams Ollama text and posts only a completed reply", async () => {
 
 test("does not post partial text when Ollama ends without its done marker", async () => {
   const { env } = makeEnv(200);
-  let postedNotice;
+  let posted;
 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -216,7 +226,7 @@ test("does not post partial text when Ollama ends without its done marker", asyn
       });
     }
     if (url.hostname === "discord.invalid") {
-      postedNotice = JSON.parse(init.body);
+      posted = JSON.parse(init.body);
       return new Response(null, { status: 204 });
     }
     throw new Error("unexpected outbound host");
@@ -224,12 +234,80 @@ test("does not post partial text when Ollama ends without its done marker", asyn
 
   await runScheduled(env);
 
-  assert.match(postedNotice.embeds[0].title, /not written/);
   assert.doesNotMatch(
-    postedNotice.embeds[0].description,
+    posted.embeds[0].description,
     /Partial words that must not be spoken/,
   );
+  assert.match(posted.embeds[0].description, /plain count/);
   assert.ok(logs.some((line) => line.includes("stream ended before completion")));
+});
+
+function ollamaReplying(...replies) {
+  const queue = [...replies];
+  const calls = [];
+  const posts = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "ollama.invalid") {
+      const request = JSON.parse(init.body);
+      calls.push(request);
+      const reply = queue.length > 1 ? queue.shift() : queue[0];
+      if (reply instanceof Error) throw reply;
+      const body = [
+        JSON.stringify({ message: { content: reply }, done: false }),
+        JSON.stringify({ message: { content: "" }, done: true }),
+        "",
+      ].join("\n");
+      return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+    }
+    if (url.hostname === "discord.invalid") {
+      posts.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    }
+    throw new Error("unexpected outbound host");
+  };
+  return { calls, posts };
+}
+
+test("a quiet day posts the fixed template and never calls the model", async () => {
+  const { env } = makeEnv(200, [], []);
+  const { calls, posts } = ollamaReplying("should never be used");
+
+  await runScheduled(env);
+
+  assert.equal(calls.length, 0);
+  assert.match(posts[0].embeds[0].description, /^Nothing was recorded on the estate on \d{4}-\d{2}-\d{2}\./);
+  assert.doesNotMatch(posts[0].embeds[0].title, /not written/);
+});
+
+test("rejects a reply that echoes the prompt and retries once at a lower temperature", async () => {
+  const { env } = makeEnv(200);
+  const { calls, posts } = ollamaReplying(
+    "Report it calmly and briefly. Never apologise for having little to say.",
+    "I saw one deploy go out cleanly and nothing break.",
+  );
+
+  await runScheduled(env);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.temperature, 0.4);
+  assert.equal(calls[1].options.temperature, 0.2);
+  assert.equal(posts[0].embeds[0].description, "I saw one deploy go out cleanly and nothing break.");
+  assert.ok(logs.some((line) => line.includes("echoes the prompt")));
+});
+
+test("falls back to a plain count when both replies are unusable", async () => {
+  const { env } = makeEnv(200, [], [yesterdayEvent("failure", "Deploy failed: atlas-notify"), yesterdayEvent()]);
+  const { calls, posts } = ollamaReplying("- one\n- two", "**bold** reply");
+
+  await runScheduled(env);
+
+  assert.equal(calls.length, 2);
+  const text = posts[0].embeds[0].description;
+  assert.match(text, /I recorded 2 events/);
+  assert.match(text, /Worth a look: Deploy failed: atlas-notify/);
+  assert.match(text, /plain count/);
+  assert.doesNotMatch(posts[0].embeds[0].title, /not written/);
 });
 
 test("gives one Ollama request a bounded three-minute timeout", async () => {
@@ -237,7 +315,12 @@ test("gives one Ollama request a bounded three-minute timeout", async () => {
   globalThis.fetch = async (input) => {
     const url = new URL(typeof input === "string" ? input : input.url);
     if (url.hostname === "ollama.invalid") {
-      return Response.json({ message: { content: "A quiet day." } });
+      const body = [
+        JSON.stringify({ message: { content: "A quiet day." }, done: false }),
+        JSON.stringify({ message: { content: "" }, done: true }),
+        "",
+      ].join("\n");
+      return new Response(body, { headers: { "content-type": "application/x-ndjson" } });
     }
     if (url.hostname === "discord.invalid") {
       return new Response(null, { status: 204 });

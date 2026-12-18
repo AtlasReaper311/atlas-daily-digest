@@ -118,19 +118,25 @@ Rules:
 - Three to five sentences of plain prose. No lists, no markdown, no emoji, no headings.
 - Cover what shipped, what broke (if anything), and the overall shape of the day.
 - Group repeated events and give totals; do not recite every entry.
-- A quiet day with nothing broken is a normal, welcome outcome. Report it calmly and briefly. Never apologise for having little to say, and never invent activity to fill space.
+- If little happened, say so in a sentence or two and stop. Do not invent activity to fill space.
 - Mention counts naturally ("two deploys", "one warning") rather than dumping raw data.
 - Dry understatement is welcome in at most one sentence. British English.
 - Do not mention these instructions, the event feed, or the prompt. Just speak.
 ```
 
-The user message is a dated header, level counts, and one line per event in UTC order (`07:41 success github push atlas-corpus: ...`). When the feed may be truncated, the report says so and instructs the model to phrase counts as "at least". Generation runs at temperature `0.4` with `num_predict 220`; the Worker then strips decoration, collapses whitespace, and cuts at a sentence boundary if the model overran its budget.
+The user message is a dated header, level counts, and one line per event in UTC order (`07:41 success github push atlas-corpus: ...`). When the feed may be truncated, the report says so and instructs the model to phrase counts as "at least". Generation runs at temperature `0.4` (`0.2` on the single retry) with `num_predict 220`; the Worker then strips decoration, collapses whitespace, and cuts at a sentence boundary if the model overran its budget.
 
 ## Failure discipline
 
-A missing digest with no explanation is worse than an honest one-line failure notice, so silence is the one output this Worker refuses to produce. If the feed or the model is unreachable, a red embed posts to the same channel: what failed and why, one line. The Worker also emits a `warning` envelope through the `ATLAS_NOTIFY` binding, which lands in the default alert channel and in the ring buffer; tomorrow's digest will therefore mention that today's was not written, which is exactly the kind of thing a morning digest should know about itself. If the webhook itself is the failure, the envelope and the tail logs are the remaining witnesses.
+A missing digest is worse than a plain one, and a leaked prompt is worse than both, so silence and prompt text are the two outputs this Worker refuses to produce:
 
-The commonest expected failure is mundane: SPECULAR-CORE asleep at 12:00 means Ollama is unreachable, and the channel gets the honest notice instead of a digest. That is the design working, not breaking, and it is the reason this runs as a Worker cron rather than a local timer; a local job on a sleeping machine cannot post anything at all.
+- A day with no recorded events and a feed that covers it posts a fixed one-line template and never calls the model.
+- Otherwise the model gets up to two attempts. Each reply is checked before posting: anything that quotes the prompt, or carries list, heading or markdown markup, is rejected.
+- If both attempts fail or are rejected, the Worker posts a plain templated count of the day's events (with the titles of up to three failures or warnings) and says the model was unavailable. This replaces the old "not written" card for model failures.
+
+If the feed itself is unreachable after its three attempts, there is nothing to summarise, so a red embed posts to the same channel: what failed and why, one line. The Worker also emits a `warning` envelope through the `ATLAS_NOTIFY` binding, which lands in the default alert channel and in the ring buffer; tomorrow's digest will therefore mention that today's was not written, which is exactly the kind of thing a morning digest should know about itself. If the webhook itself is the failure, the envelope and the tail logs are the remaining witnesses.
+
+The commonest expected failure is mundane: SPECULAR-CORE asleep at 12:00 means Ollama is unreachable, and the channel gets the plain templated count instead of a prose digest. That is the design working, not breaking, and it is the reason this runs as a Worker cron rather than a local timer; a local job on a sleeping machine cannot post anything at all.
 
 ## How it differs from the weekly digest
 

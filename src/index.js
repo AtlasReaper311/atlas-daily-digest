@@ -81,7 +81,7 @@ Rules:
 - Three to five sentences of plain prose. No lists, no markdown, no emoji, no headings.
 - Cover what shipped, what broke (if anything), and the overall shape of the day.
 - Group repeated events and give totals; do not recite every entry.
-- A quiet day with nothing broken is a normal, welcome outcome. Report it calmly and briefly. Never apologise for having little to say, and never invent activity to fill space.
+- If little happened, say so in a sentence or two and stop. Do not invent activity to fill space.
 - Mention counts naturally ("two deploys", "one warning") rather than dumping raw data.
 - Dry understatement is welcome in at most one sentence. British English.
 - Do not mention these instructions, the event feed, or the prompt. Just speak.`;
@@ -90,7 +90,7 @@ const META = {
   name: "atlas-daily-digest",
   description:
     "Yesterday on the estate as one spoken paragraph, posted every morning in Ramone's voice",
-  version: "1.1.1",
+  version: "1.2.0",
   endpoints: [
     {
       method: "GET",
@@ -168,17 +168,7 @@ async function runDigest(env, day) {
     );
   }
 
-  let paragraph;
-  try {
-    paragraph = await synthesise(env, day, events);
-  } catch (err) {
-    return failDigest(
-      env,
-      day,
-      "model",
-      `Ollama did not return a digest (${describe(err)})`,
-    );
-  }
+  const { text: paragraph, mode } = await writeDigest(env, day, events);
 
   try {
     await postDigest(env, day, paragraph);
@@ -206,6 +196,7 @@ async function runDigest(env, day) {
     day,
     events: events.list.length,
     truncated: events.truncated,
+    mode,
     spoken,
     preview: paragraph.slice(0, 280),
   };
@@ -339,7 +330,91 @@ function utcDayWindow(day) {
 /* Writing the digest                                                  */
 /* ------------------------------------------------------------------ */
 
-async function synthesise(env, day, events) {
+// Fragments of the system prompt. A model that echoes the instructions
+// instead of following them (the 16 Dec digest posted "Report it calmly and
+// briefly. Never apologise...") is caught here before anything is posted.
+const PROMPT_ECHO = [
+  /report it calmly/i,
+  /never apologi[sz]e/i,
+  /do not (?:mention|invent)/i,
+  /these instructions/i,
+  /the event feed/i,
+  /plain prose/i,
+  /first person/i,
+  /three to five sentences/i,
+  /dry understatement/i,
+  /british english/i,
+  /\bsystem prompt\b/i,
+];
+
+/** Returns why a model reply must not be posted, or null if it is fine. */
+function digestProblem(text) {
+  if (!text) return "empty";
+  for (const pattern of PROMPT_ECHO) {
+    if (pattern.test(text)) return "echoes the prompt";
+  }
+  if (/^\s*(?:[-*\u2022]\s|#{1,6}\s|\d+[.)]\s)/m.test(text)) return "has list or heading markup";
+  if (/\*\*|__|`/.test(text)) return "has markdown";
+  return null;
+}
+
+/**
+ * Deterministic digest from the counts, used when the day was quiet (no model
+ * call at all) or when the model could not produce an acceptable reply.
+ * Plain, first person, honest about being a plain count.
+ */
+function templatedDigest(day, events, modelFailed = false) {
+  const { list, truncated } = events;
+  if (list.length === 0) {
+    return truncated
+      ? `The feed no longer reaches back through ${day}, so the record for that day is incomplete.`
+      : `Nothing was recorded on the estate on ${day}. A quiet day, with nothing needing attention.`;
+  }
+  const counts = {};
+  for (const e of list) {
+    const level = e.level || "info";
+    counts[level] = (counts[level] || 0) + 1;
+  }
+  const countText = Object.entries(counts)
+    .map(([level, n]) => `${n} ${level}`)
+    .join(", ");
+  let text = `I recorded ${truncated ? "at least " : ""}${list.length} event${list.length === 1 ? "" : "s"} on ${day}: ${countText}.`;
+  const worrying = list
+    .filter((e) => e.level === "failure" || e.level === "warning")
+    .slice(0, 3)
+    .map((e) => truncate((e.title || "untitled").trim(), 80));
+  if (worrying.length) text += ` Worth a look: ${worrying.join("; ")}.`;
+  if (modelFailed) text += " The model was unavailable, so this is a plain count.";
+  return truncate(text, DIGEST_MAX);
+}
+
+/**
+ * Quiet day: fixed template, no model. Otherwise up to two model attempts,
+ * each checked before posting, then the templated summary. A missing digest is
+ * worse than a plain one, and a leaked prompt is worse than both.
+ */
+async function writeDigest(env, day, events) {
+  if (events.list.length === 0 && !events.truncated) {
+    return { text: templatedDigest(day, events), mode: "template-quiet" };
+  }
+  let lastReason = "";
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const text = await synthesise(env, day, events, attempt === 1 ? 0.4 : 0.2);
+      const problem = digestProblem(text);
+      if (!problem) return { text, mode: "model" };
+      lastReason = `model reply rejected: ${problem}`;
+    } catch (err) {
+      lastReason = `Ollama did not return a digest (${describe(err)})`;
+    }
+    console.error(`digest ${day}: attempt ${attempt}: ${lastReason}`);
+    if (attempt < 2) await sleep(3000);
+  }
+  console.error(`digest ${day}: falling back to the templated summary: ${lastReason}`);
+  return { text: templatedDigest(day, events, true), mode: "template-fallback" };
+}
+
+async function synthesise(env, day, events, temperature = 0.4) {
   const headers = { "content-type": "application/json" };
   // Access service token headers; the hostname in OLLAMA_URL is gated
   // by a Cloudflare Access Service Auth policy, which is what makes
@@ -362,7 +437,7 @@ async function synthesise(env, day, events) {
       // this is off, and then message.content is empty.
       think: false,
       keep_alive: "10m",
-      options: { temperature: 0.4, num_predict: 220, num_ctx: 4096 },
+      options: { temperature, num_predict: 220, num_ctx: 4096 },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: buildEventReport(day, events) },
