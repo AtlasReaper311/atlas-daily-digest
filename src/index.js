@@ -18,11 +18,11 @@
  * tomorrow's digest). A missing post with no explanation is the one
  * outcome this Worker is not allowed to produce.
  *
- * src/_meta.js is vendored from atlas-api-index/shared/_meta.js; that
- * repo's copy is canonical and this one follows it.
+ * src/kit/ holds files vendored from worker-meta-kit (see src/kit/README.md).
  */
 
-import { handleMeta } from "./_meta.js";
+import { authenticate } from "./kit/auth.js";
+import { handleMeta } from "./kit/meta.js";
 
 // Brand palette as Discord embed colours (decimal RGB).
 // Source of truth: atlas-brand.md, matching atlas-notify's usage.
@@ -127,7 +127,7 @@ export default {
     // Manual trigger for testing and backfills. Same pipeline as the
     // cron, so a successful /run is proof the 12:00 run will work.
     if (request.method === "POST" && url.pathname.endsWith("/run")) {
-      if (!timingSafeEqual(bearerToken(request), env.DIGEST_RUN_TOKEN)) {
+      if (!(await authenticate(request, env.DIGEST_RUN_TOKEN)).ok) {
         return json(401, { ok: false, error: "invalid or missing bearer token" });
       }
       const override = url.searchParams.get("date");
@@ -765,27 +765,6 @@ async function fetchWithRetry(doFetch) {
   }
 
   throw lastError ?? new Error("fetch retry loop ended without a response");
-}
-
-function bearerToken(request) {
-  const header = request.headers.get("authorization") || "";
-  return header.startsWith("Bearer ") ? header.slice(7) : "";
-}
-
-/**
- * Constant-time string comparison for the run token, mirroring
- * atlas-notify's auth posture. Length is allowed to short-circuit;
- * hiding a 64-character token's length buys nothing.
- */
-function timingSafeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
-  const enc = new TextEncoder();
-  const ab = enc.encode(a);
-  const bb = enc.encode(b);
-  if (ab.length !== bb.length) return false;
-  let diff = 0;
-  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
-  return diff === 0;
 }
 
 function truncate(s, max) {
