@@ -4,3 +4,6 @@ dist/
 .dev.vars
 
 .DS_Store
+
+__pycache__/
+*.py[cod]
